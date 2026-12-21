@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Belge Doğrulama</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center;
+      background: #f4f6f9; color: #1e293b; padding: 16px;
+    }
+    .card {
+      background: #fff; max-width: 480px; width: 100%;
+      padding: 28px; border-radius: 14px;
+      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
+    }
+    h1 { margin: 0 0 8px; font-size: 1.4rem; }
+    p.sub { margin: 0 0 20px; color: #64748b; font-size: 0.95rem; }
+    form { display: flex; gap: 8px; }
+    input {
+      flex: 1; padding: 10px 12px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 0.95rem; text-transform: uppercase;
+    }
+    button {
+      padding: 10px 16px; border: 0; border-radius: 8px;
+      background: #2563eb; color: #fff; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    .result {
+      margin-top: 20px; padding: 16px; border-radius: 10px; display: none;
+    }
+    .ok { background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; }
+    .err { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; }
+    .row { margin: 6px 0; font-size: 0.95rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Belge Doğrulama</h1>
+    <p class="sub">Belge numaranızı girerek sertifikanızın geçerliliğini kontrol edebilirsiniz.</p>
+
+    <form id="verifyForm">
+      <input id="docInput" type="text" placeholder="Örn: SRT-2026-A1B2C3D4" required />
+      <button type="submit">Sorgula</button>
+    </form>
+
+    <div id="result" class="result"></div>
+  </div>
+
+  <script>
+    let certData = null;
+
+    async function loadData() {
+      if (!certData) {
+        const res = await fetch("certs.json", { cache: "no-store" });
+        certData = await res.json();
+      }
+      return certData;
+    }
+
+    async function verify(rawId) {
+      const id = rawId.trim().toUpperCase();
+      const box = document.getElementById("result");
+      box.style.display = "block";
+
+      try {
+        const data = await loadData();
+        const record = data[id];
+        if (record) {
+          box.className = "result ok";
+          box.innerHTML = `
+            <strong>Geçerli Belge</strong>
+            <div class="row"><b>Belge No:</b> ${id}</div>
+            <div class="row"><b>Ad Soyad:</b> ${record.isim}</div>
+            ${record.egitim ? `<div class="row"><b>Eğitim / Etkinlik:</b> ${record.egitim}</div>` : ""}
+            ${record.tarih ? `<div class="row"><b>Tarih:</b> ${record.tarih}</div>` : ""}
+          `;
+        } else {
+          box.className = "result err";
+          box.innerHTML = `<strong>Belge Bulunamadı</strong><div class="row">"${id}" numarasına ait geçerli bir kayıt yok.</div>`;
+        }
+      } catch (e) {
+        box.className = "result err";
+        box.textContent = "Doğrulama verisi yüklenemedi.";
+      }
+    }
+
+    document.getElementById("verifyForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      verify(document.getElementById("docInput").value);
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const idFromUrl = params.get("id");
+    if (idFromUrl) {
+      document.getElementById("docInput").value = idFromUrl;
+      verify(idFromUrl);
+    }
+  </script>
+</body>
+</html>
+
