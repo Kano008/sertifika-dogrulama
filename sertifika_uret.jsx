@@ -9,10 +9,12 @@
     var doc = app.activeDocument;
 
     // --- AYARLAR ---
-    var EXPORT_FORMAT = "PDF"; // "PDF" veya "PNG"
-    var PNG_SCALE = 200;       // PNG ise yüzde ölçek (200 ≈ 144-150 DPI, 416 ≈ 300 DPI)
-    var AUTO_FIT_NAME = true;  // Uzun isimleri otomatik küçült
-    var MAX_NAME_WIDTH_PT = 500; // Punto cinsinden maksimum isim genişliği
+    var NAME_PLACEHOLDER = "{NAME}";
+    var DATE_PLACEHOLDER = "{DATE}";
+    var EXPORT_FORMAT = "PDF";     // "PDF" veya "PNG"
+    var PNG_SCALE = 200;           // PNG ise yüzde ölçek
+    var AUTO_FIT_TITLE = true;     // Sadece tek başına "{NAME}" olan büyük kutuyu küçült
+    var MAX_TITLE_WIDTH_PT = 600;  // Büyük isim kutusu için maksimum genişlik (punto)
     // ---------------
 
     var tsvFile = File.openDialog("illustrator_data.tsv dosyasını seçin", "*.tsv");
@@ -29,28 +31,62 @@
         }
     }
 
-    var nameFrame = getItemByName(doc.textFrames, "AD_SOYAD");
+    function findPlaceholderFrames(placeholder) {
+        var list = [];
+        for (var t = 0; t < doc.textFrames.length; t++) {
+            var tf = doc.textFrames[t];
+            if (tf.contents.indexOf(placeholder) !== -1) {
+                var isStandalone = (tf.contents.replace(/^\s+|\s+$/g, "") === placeholder);
+                list.push({
+                    frame: tf,
+                    origSize: tf.textRange.characterAttributes.size,
+                    isStandalone: isStandalone
+                });
+            }
+        }
+        return list;
+    }
+
+    // İlk kez {NAME} veya {DATE} yerine değer yazarken içteki ilk harfin ('N' / 'D') stilini korur
+    function replacePlaceholderUsingInnerStyle(frame, startIdx, oldLen, newText) {
+        for (var i = startIdx + oldLen - 1; i > startIdx + 1; i--) {
+            frame.characters[i].remove();
+        }
+        frame.characters[startIdx].remove();
+        frame.characters[startIdx].contents = newText;
+    }
+
+    // Dışa aktarımdan sonra yer tutucuyu stili koruyarak geri yükler
+    function replaceRangeKeepStyle(frame, startIdx, oldLen, newText) {
+        for (var i = startIdx + oldLen - 1; i > startIdx; i--) {
+            frame.characters[i].remove();
+        }
+        frame.characters[startIdx].contents = newText;
+    }
+
+    var nameTargets = findPlaceholderFrames(NAME_PLACEHOLDER);
+    var dateTargets = findPlaceholderFrames(DATE_PLACEHOLDER);
     var docNoFrame = getItemByName(doc.textFrames, "BELGE_NO");
     var qrPlaceholder = getItemByName(doc.pageItems, "QR_ALANI");
 
-    if (!nameFrame || !docNoFrame || !qrPlaceholder) {
-        alert("Taslakta şu 3 isimlendirilmiş öğe bulunmalı:\n- AD_SOYAD (Metin)\n- BELGE_NO (Metin)\n- QR_ALANI (Dikdörtgen)");
+    if (nameTargets.length === 0 || !docNoFrame || !qrPlaceholder) {
+        alert(
+            "Taslakta şunlar bulunmalı:\n" +
+            "- En az bir adet {NAME} metni (bulunan: " + nameTargets.length + ")\n" +
+            "- BELGE_NO (Metin kutusu adı)\n" +
+            "- QR_ALANI (Dikdörtgen adı)"
+        );
         return;
     }
 
-    // Orijinal değerleri yedekle
-    var originalName = nameFrame.contents;
     var originalDocNo = docNoFrame.contents;
-    var originalFontSize = nameFrame.textRange.characterAttributes.size;
 
-    // QR_ALANI sınırları: [sol, üst, sağ, alt]
     var qrBounds = qrPlaceholder.geometricBounds;
     var qrLeft = qrBounds[0];
     var qrTop = qrBounds[1];
     var qrWidth = qrBounds[2] - qrBounds[0];
     var qrHeight = qrBounds[1] - qrBounds[3];
 
-    // TSV oku
     tsvFile.encoding = "UTF-8";
     if (!tsvFile.open("r")) {
         alert("TSV dosyası okunamadı.");
@@ -69,22 +105,60 @@
         var docNo = parts[0];
         var fullName = parts[1];
         var qrPath = parts[2];
+        var certDate = parts.length >= 4 ? parts[3] : "";
 
-        // 1. İsim ve font boyutunu ayarla
-        nameFrame.textRange.characterAttributes.size = originalFontSize;
-        nameFrame.contents = fullName;
+        // Geri yükleme sırasını takip et (aynı kutuda {NAME} ve {DATE} olsa bile indeks kaymaz)
+        var applied = [];
 
-        if (AUTO_FIT_NAME) {
-            app.redraw();
-            while (nameFrame.width > MAX_NAME_WIDTH_PT && nameFrame.textRange.characterAttributes.size > 10) {
-                nameFrame.textRange.characterAttributes.size -= 1;
+        // 1. Tüm {DATE} alanlarını güncelle
+        if (certDate !== "") {
+            for (var d = 0; d < dateTargets.length; d++) {
+                var dItem = dateTargets[d];
+                var dIdx = dItem.frame.contents.indexOf(DATE_PLACEHOLDER);
+                if (dIdx !== -1) {
+                    replacePlaceholderUsingInnerStyle(dItem.frame, dIdx, DATE_PLACEHOLDER.length, certDate);
+                    applied.push({
+                        frame: dItem.frame,
+                        idx: dIdx,
+                        newLen: certDate.length,
+                        placeholder: DATE_PLACEHOLDER,
+                        origSize: dItem.origSize,
+                        isStandalone: false
+                    });
+                }
             }
         }
 
-        // 2. Belge numarasını yaz
+        // 2. Tüm {NAME} alanlarını güncelle (hem üst başlık hem alt cümle)
+        for (var k = 0; k < nameTargets.length; k++) {
+            var nItem = nameTargets[k];
+            var nIdx = nItem.frame.contents.indexOf(NAME_PLACEHOLDER);
+            if (nIdx !== -1) {
+                replacePlaceholderUsingInnerStyle(nItem.frame, nIdx, NAME_PLACEHOLDER.length, fullName);
+
+                if (AUTO_FIT_TITLE && nItem.isStandalone) {
+                    nItem.frame.textRange.characterAttributes.size = nItem.origSize;
+                    app.redraw();
+                    while (nItem.frame.width > MAX_TITLE_WIDTH_PT && nItem.frame.textRange.characterAttributes.size > 12) {
+                        nItem.frame.textRange.characterAttributes.size -= 1;
+                    }
+                }
+
+                applied.push({
+                    frame: nItem.frame,
+                    idx: nIdx,
+                    newLen: fullName.length,
+                    placeholder: NAME_PLACEHOLDER,
+                    origSize: nItem.origSize,
+                    isStandalone: nItem.isStandalone
+                });
+            }
+        }
+
+        // 3. Belge numarasını yaz
         docNoFrame.contents = "Belge No: " + docNo;
 
-        // 3. QR kodu yerleştir ve QR_ALANI içine oturt
+        // 4. QR kodu yerleştir
         var placedQR = null;
         var qrFile = new File(qrPath);
         if (qrFile.exists) {
@@ -97,7 +171,7 @@
 
         app.redraw();
 
-        // 4. Dışa aktar
+        // 5. Dışa aktar
         var safeName = fullName.replace(/[^a-zA-Z0-9ğüşıöçĞÜŞİÖÇ _-]/g, "").replace(/\s+/g, "_");
         var baseOutName = docNo + "_" + safeName;
 
@@ -117,19 +191,22 @@
             doc.saveAs(pdfFile, pdfOpts);
         }
 
-        // Bir sonraki kayıt için QR'ı kaldır
+        // Sonraki kişi için QR'ı kaldır ve yapılan değişiklikleri tersten geri yükle
         if (placedQR) placedQR.remove();
+        for (var r = applied.length - 1; r >= 0; r--) {
+            var rec = applied[r];
+            replaceRangeKeepStyle(rec.frame, rec.idx, rec.newLen, rec.placeholder);
+            if (rec.isStandalone) {
+                rec.frame.textRange.characterAttributes.size = rec.origSize;
+            }
+        }
+
         count++;
     }
 
     tsvFile.close();
-
-    // Taslağı eski haline getir
-    nameFrame.textRange.characterAttributes.size = originalFontSize;
-    nameFrame.contents = originalName;
     docNoFrame.contents = originalDocNo;
     app.redraw();
 
     alert("Tamamlandı! " + count + " sertifika dışa aktarıldı.");
 })();
-

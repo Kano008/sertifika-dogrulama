@@ -78,7 +78,7 @@ def main():
                 "tarih": date,
             }
 
-            rows_for_ai.append((doc_no, name, str(qr_path.resolve())))
+            rows_for_ai.append((doc_no, name, str(qr_path.resolve()), date))
             mail_rows.append((doc_no, name, email, course))
             print(f"Hazırlandı: {doc_no} - {name}")
 
@@ -88,8 +88,8 @@ def main():
 
     # 2. Illustrator verisi
     with open(TSV_PATH, "w", encoding="utf-8", newline="") as f:
-        for doc_no, name, qr_abs_path in rows_for_ai:
-            f.write(f"{doc_no}\t{name}\t{qr_abs_path}\n")
+        for doc_no, name, qr_abs_path, cert_date in rows_for_ai:
+            f.write(f"{doc_no}\t{name}\t{qr_abs_path}\t{cert_date}\n")
 
     # 3. Özel mail listesi (GitHub'a yükleme!)
     write_header = not MAIL_LIST_PATH.exists()
