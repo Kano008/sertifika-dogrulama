@@ -1,7 +1,11 @@
 katilimcilar.csv
 mail_list.csv
 illustrator_data.tsv
+sent_log.txt
 qr_codes/
 output/
 *.ai
+.DS_Store
+__pycache__/
+.env
 

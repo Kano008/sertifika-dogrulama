@@ -105,13 +105,16 @@ def main():
         for row in reader:
             doc_no = (row.get("doc_no") or "").strip()
             name = (row.get("isim") or "").strip()
-            email = (row.get("email") or "").strip()
+            email = (row.get("email") or row.get("mail") or "").strip()
             course = (row.get("egitim") or default_course).strip()
 
-            if not doc_no or not email:
+            if not doc_no:
                 continue
             if doc_no in sent_ids:
                 print(f"Atlandı (zaten gönderildi): {doc_no} - {name}")
+                continue
+            if not email:
+                print(f"UYARI: E-posta adresi boş -> {doc_no} ({name}) — atlandı.")
                 continue
 
             cert_file = find_certificate_file(doc_no)

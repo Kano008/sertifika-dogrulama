@@ -51,10 +51,13 @@ def main():
         reader = csv.DictReader(f, delimiter=delimiter)
 
         for row in reader:
-            name = (row.get("isim") or "").strip()
-            email = (row.get("email") or "").strip()
+            norm = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+            name = norm.get("isim") or norm.get("ad soyad") or norm.get("name") or ""
+            email = norm.get("email") or norm.get("mail") or norm.get("e-posta") or norm.get("eposta") or ""
             if not name:
                 continue
+            if not email:
+                print(f"UYARI: '{name}' için e-posta adresi bulunamadı (katilimcilar.csv sütun adlarını kontrol et).")
 
             doc_no = generate_doc_no(prefix, set(records.keys()))
             verify_url = f"{base_url}?id={doc_no}"
